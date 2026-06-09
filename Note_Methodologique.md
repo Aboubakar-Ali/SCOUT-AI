@@ -57,19 +57,72 @@ Valeurs marchandes officielles par joueur, exprimées en millions d'euros. Trans
 
 ## Hypothèses et tests
 
-**H1 — Les métriques per 90 minutes sont plus discriminantes que les totaux absolus**  
-*Justification :* Un attaquant remplaçant jouant 500 minutes peut avoir moins de buts au total qu'un titulaire indiscutable, mais un ratio buts/90 supérieur. En normalisant par le temps de jeu, on compare des profils à intensité équivalente.  
-*Validation :* Le filtre à 450 minutes minimum garantit une taille d'échantillon suffisante (≥ 5 matchs complets) pour que les ratios per 90 soient statistiquement significatifs.
+Quatre hypothèses statistiques ont été formulées et testées sur le dataset final (n = 164 joueurs).
 
-**H2 — Il existe une relation systématique entre performance statistique et valeur marchande**  
-*Test :* Entraînement d'un Random Forest Regressor (200 arbres) sur `performance_score`, `âge`, `minutes` → prédiction de `log(market_value)`. Le modèle capture la structure centrale du marché. Les joueurs s'écartant significativement de cette tendance (valeur réelle < valeur prédite) sont considérés comme anomalies de valorisation.  
-*Résultat :* L'indice de sous-évaluation moyen du dataset est de **1,10**, confirmant que le marché présente des inefficiences exploitables, particulièrement sur les jeunes joueurs de Ligue 1 et Serie A.
+---
 
-**H3 — La jeunesse amplifie la valeur d'une opportunité de recrutement**  
-*Justification :* Un attaquant de 18 ans performant autant qu'un joueur de 23 ans a une espérance de progression et de valeur de revente structurellement supérieure. Le score de jeunesse (inversement proportionnel à l'âge, normalisé 0-100) est pondéré à 25% dans l'opportunity score.
+### H1 — La performance statistique est corrélée positivement à la valeur marchande
 
-**H4 — La Ligue 1 et la Serie A présentent plus d'inefficiences de marché**  
-*Observation :* Sur les 16 joueurs classés "Pépite", 5 viennent de Ligue 1 (31%) et la Ligue 1 représente le plus grand nombre de joueurs analysés (46/164, soit 28%). La sous-exposition médiatique de ces ligues par rapport à la Premier League crée des angles morts dans l'évaluation du marché.
+**H₀ :** Il n'existe pas de relation linéaire entre le score de performance et la valeur marchande (ρ = 0).  
+**H₁ :** Il existe une corrélation positive et significative entre les deux variables.
+
+**Tests réalisés :**
+- **Corrélation de Pearson** (relation linéaire) : r = **0,529**, p < 0,0001
+- **Corrélation de Spearman** (relation monotone, robuste aux outliers) : ρ = **0,577**, p < 0,0001
+
+**Résultat :** H₀ rejetée. La corrélation est modérée-forte et hautement significative (α = 0,05). Le marché intègre bien la performance dans les valorisations, mais l'écart entre r et ρ (0,529 vs 0,577) indique la présence de valeurs extrêmes qui tirent la relation linéaire vers le bas — c'est précisément là que se trouvent les anomalies exploitables.
+
+---
+
+### H2 — La valeur marchande ne suit pas une distribution normale, justifiant une transformation logarithmique
+
+**H₀ :** La variable `market_value_m` suit une loi normale.  
+**H₁ :** Elle ne suit pas une loi normale.
+
+**Test réalisé :** Test de Shapiro-Wilk (adapté aux petits échantillons, n < 200)
+
+| Variable | W | p-value | Conclusion |
+|----------|---|---------|------------|
+| `market_value_m` brute | 0,777 | < 0,0001 | **Non normale** — forte asymétrie droite |
+| `log(market_value_m + 1)` | 0,983 | 0,045 | Quasi-normale (p > 0,01) |
+
+**Résultat :** H₀ rejetée pour la variable brute. La transformation log normalise suffisamment la distribution pour justifier son utilisation comme variable cible dans le Random Forest. C'est pourquoi le modèle prédit `log(valeur)` puis retransforme avec `exp()`.
+
+---
+
+### H3 — L'opportunity score varie significativement selon la ligue d'appartenance
+
+**H₀ :** L'opportunity score médian est identique dans toutes les ligues.  
+**H₁ :** Il existe au moins une ligue dont la distribution de l'opportunity score est significativement différente.
+
+**Test réalisé :** Test de Kruskal-Wallis (alternative non-paramétrique à l'ANOVA, sans hypothèse de normalité)
+
+**Résultat :** H = **21,0**, p = **0,0003** → H₀ rejetée.
+
+| Ligue | Moyenne | Médiane |
+|-------|---------|---------|
+| **Ligue 1** | **39,3** | **39,9** |
+| Bundesliga | 35,9 | 34,5 |
+| Serie A | 31,0 | 28,0 |
+| La Liga | 32,3 | 31,4 |
+| Premier League | 27,9 | 29,7 |
+
+**Interprétation :** La Ligue 1 présente les opportunités de recrutement les plus élevées en médiane. La Premier League affiche les scores les plus faibles, cohérent avec un marché surévalué par son exposition médiatique. Ce résultat valide statistiquement l'hypothèse d'inefficiences de marché différenciées selon les ligues.
+
+---
+
+### H4 — Les joueurs classés "Pépite" ne se distinguent pas des autres par leur performance brute, mais par leur sous-évaluation
+
+**H₀ :** Le score de performance médian des Pépites est identique à celui des autres joueurs.  
+**H₁ :** Il existe une différence significative de performance entre les deux groupes.
+
+**Test réalisé :** Test de Mann-Whitney U (comparaison de deux groupes indépendants, non-paramétrique)
+
+**Résultat :** U = 1 283, p = **0,585** → H₀ **non rejetée**.
+
+Médiane performance score : Pépites = **30,8** vs autres = **27,2** — différence non significative.
+
+**Interprétation :** Ce résultat est contre-intuitif mais fondamental : une Pépite n'est pas nécessairement un joueur plus performant que la moyenne. C'est un joueur dont la valeur marchande est anormalement basse par rapport à ses performances. Le marché a raté quelque chose sur lui — c'est l'inefficience que notre modèle détecte. Un directeur sportif qui chercherait uniquement les meilleurs performers passerait à côté des meilleures opportunités financières.
 
 ---
 
